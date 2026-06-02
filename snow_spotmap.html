@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Broad Street Investigation — An Interactive Spot Map</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;0,900;1,500&family=Spectral:ital,wght@0,400;0,500;0,600;1,400&display=swap');
+
+  :root{
+    --paper:#e9dcbf;
+    --paper-hi:#f1e7cf;
+    --paper-lo:#d8c69e;
+    --ink:#241c12;
+    --ink-soft:#5d4d35;
+    --ink-faint:#8a795c;
+    --crimson:#8f2418;
+    --crimson-br:#b5301f;
+    --water:#1f5560;
+    --gold:#b3791f;
+    --rule:rgba(60,46,24,.32);
+    --rule-soft:rgba(60,46,24,.16);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:'Spectral',Georgia,serif;
+    color:var(--ink);
+    background:var(--paper);
+    background-image:
+      radial-gradient(120% 120% at 15% 0%, var(--paper-hi) 0%, transparent 55%),
+      radial-gradient(120% 120% at 90% 100%, var(--paper-lo) 0%, transparent 60%);
+    height:100vh;overflow:hidden;display:flex;flex-direction:column;
+    position:relative;
+  }
+  /* paper grain overlay */
+  body::after{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:50;opacity:.35;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+    mix-blend-mode:multiply;
+  }
+  /* vignette */
+  body::before{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:49;
+    box-shadow:inset 0 0 220px rgba(40,28,10,.45);
+  }
+
+  header{
+    padding:14px 30px 10px;border-bottom:2px solid var(--rule);
+    display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex:0 0 auto;
+    background:linear-gradient(var(--paper-hi),transparent);
+  }
+  .title-wrap h1{
+    font-family:'Playfair Display',serif;font-weight:900;font-size:clamp(20px,2.4vw,32px);
+    letter-spacing:.5px;line-height:1;
+  }
+  .title-wrap .sub{
+    font-style:italic;color:var(--ink-soft);font-size:clamp(12px,1.1vw,15px);margin-top:5px;
+    letter-spacing:.3px;
+  }
+  .stepflag{
+    text-align:right;font-family:'Playfair Display',serif;flex:0 0 auto;
+  }
+  .stepflag .num{font-size:clamp(22px,2.6vw,34px);font-weight:700;color:var(--crimson);line-height:1}
+  .stepflag .lbl{font-size:11px;letter-spacing:3px;text-transform:uppercase;color:var(--ink-faint)}
+
+  main{flex:1 1 auto;display:grid;grid-template-columns:1fr 372px;min-height:0}
+
+  /* MAP */
+  .map-wrap{position:relative;min-height:0;display:flex;align-items:center;justify-content:center;padding:10px 6px 10px 18px}
+  .map-frame{
+    position:relative;width:100%;height:100%;border:1px solid var(--rule);
+    box-shadow:0 2px 0 var(--rule-soft), inset 0 0 60px rgba(80,60,30,.18);
+    background:rgba(255,250,235,.18);
+  }
+  svg.map{width:100%;height:100%;display:block}
+
+  text{font-family:'Spectral',serif}
+  .street{stroke:#cdbb92;stroke-width:9;stroke-linecap:round;opacity:.85}
+  .street-edge{stroke:rgba(90,70,40,.35);stroke-width:10.4;stroke-linecap:round}
+  .stname{fill:var(--ink-soft);font-size:9px;font-style:italic;letter-spacing:.4px}
+  .stname.major{fill:var(--ink);font-size:11px;font-weight:600;font-style:normal;letter-spacing:.6px}
+
+  .pump circle{fill:var(--water);stroke:#0d3138;stroke-width:1.2}
+  .pump line{stroke:#0d3138;stroke-width:1.6;stroke-linecap:round}
+  .pump text{fill:var(--water);font-size:8.5px;letter-spacing:.3px}
+
+  #broad-pump circle{fill:var(--water);stroke:#0d3138;stroke-width:1.6;transition:.5s}
+  #broad-pump .plabel{fill:var(--ink);font-size:11px;font-weight:700}
+  body[data-step="4"] #broad-pump circle,
+  body[data-step="5"] #broad-pump circle{fill:var(--gold);stroke:#6e4a10;}
+  body[data-step="4"] #broad-pump .pulse{opacity:1;animation:pulse 1.6s ease-out infinite}
+  .pulse{fill:none;stroke:var(--gold);stroke-width:2;opacity:0;transform-origin:410px 300px}
+  @keyframes pulse{0%{r:10;opacity:.85}100%{r:46;opacity:0}}
+
+  #handle{transition:transform 1.1s cubic-bezier(.5,-.4,.3,1.4),opacity .9s;transform-origin:410px 294px}
+  body[data-step="6"] #handle,body[data-step="7"] #handle{transform:translate(26px,-30px) rotate(70deg);opacity:0}
+
+  /* deaths */
+  .death{fill:var(--crimson);opacity:0;transform:translateY(4px);transition:opacity .5s,transform .5s}
+  body.show-deaths .death{opacity:.92;transform:translateY(0)}
+
+  #halo{opacity:0;transition:opacity 1s}
+  body.show-halo #halo{opacity:1}
+
+  #anomalies{opacity:0;transition:opacity .8s}
+  body.show-anom #anomalies{opacity:1}
+  .bldg{fill:rgba(150,110,55,.30);stroke:var(--ink-soft);stroke-width:1;stroke-dasharray:3 2}
+  .bldg-lbl{fill:var(--ink);font-size:9px;font-weight:600}
+  .bldg-note{fill:var(--ink-soft);font-size:8px;font-style:italic}
+  .tether{stroke:var(--crimson);stroke-width:1.4;stroke-dasharray:5 4;fill:none;opacity:.8}
+  .ham circle{fill:var(--crimson);stroke:#4a0f08;stroke-width:1}
+  .ham text{fill:var(--crimson);font-size:9px;font-weight:600}
+
+  /* grand experiment inset */
+  .inset{
+    position:absolute;left:20px;bottom:18px;width:228px;padding:14px 16px 12px;
+    background:rgba(241,231,207,.94);border:1px solid var(--rule);
+    box-shadow:3px 3px 0 var(--rule-soft);
+    opacity:0;transform:translateY(14px);transition:.6s;pointer-events:none;
+  }
+  body.show-grand .inset{opacity:1;transform:translateY(0)}
+  .inset h4{font-family:'Playfair Display',serif;font-size:13px;margin-bottom:9px;letter-spacing:.3px}
+  .bar-row{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:11px}
+  .bar-row .nm{width:84px;color:var(--ink-soft)}
+  .bar-track{flex:1;height:14px;background:rgba(90,70,40,.12)}
+  .bar-fill{height:100%;width:0;transition:width 1s .2s}
+  .bar-fill.sv{background:var(--crimson)}
+  .bar-fill.lam{background:var(--water)}
+  body.show-grand .bar-fill.sv{width:100%}
+  body.show-grand .bar-fill.lam{width:12%}
+  .bar-row .vl{width:26px;text-align:right;font-weight:600}
+  .inset .rr{margin-top:8px;font-style:italic;font-size:11px;color:var(--crimson);text-align:center;font-weight:600}
+
+  /* stamp */
+  .stamp{
+    position:absolute;right:8%;top:30%;transform:rotate(-9deg) scale(.6);
+    border:3px double var(--crimson);color:var(--crimson);padding:8px 16px;
+    font-family:'Playfair Display',serif;font-weight:700;letter-spacing:1.5px;font-size:15px;
+    text-align:center;background:rgba(241,231,207,.55);opacity:0;transition:.5s;pointer-events:none;
+  }
+  .stamp small{display:block;font-size:9px;letter-spacing:2px;font-weight:500;margin-top:3px}
+  body.show-stamp .stamp{opacity:.92;transform:rotate(-9deg) scale(1)}
+
+  /* LEDGER */
+  .ledger{
+    border-left:2px solid var(--rule);padding:22px 26px 18px;overflow-y:auto;min-height:0;
+    background:linear-gradient(rgba(255,250,235,.35),transparent 40%);
+  }
+  .park-kicker{
+    font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--water);font-weight:600;
+    border-bottom:1px solid var(--rule-soft);padding-bottom:7px;margin-bottom:12px;
+  }
+  .ledger h2{font-family:'Playfair Display',serif;font-size:clamp(20px,1.9vw,26px);line-height:1.12;margin-bottom:13px}
+  .ledger .body{font-size:16.5px;line-height:1.62;color:#332817}
+  .ledger .body em{color:var(--crimson);font-style:italic}
+  .ledger .body strong{color:var(--ink)}
+  .counter{
+    margin:16px 0;font-family:'Playfair Display',serif;display:flex;align-items:baseline;gap:9px;
+  }
+  .counter .c-n{font-size:34px;font-weight:900;color:var(--crimson);line-height:1}
+  .counter .c-t{font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)}
+  .prompt{
+    margin-top:18px;padding:12px 14px;border-left:3px solid var(--gold);
+    background:rgba(179,121,31,.10);font-size:14px;font-style:italic;color:var(--ink-soft);
+  }
+  .prompt b{font-style:normal;display:block;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--gold);margin-bottom:4px}
+
+  /* FOOTER */
+  footer{
+    flex:0 0 auto;border-top:2px solid var(--rule);padding:11px 30px;
+    display:flex;align-items:center;justify-content:space-between;gap:18px;
+    background:linear-gradient(transparent,var(--paper-hi));
+  }
+  .dots{display:flex;gap:9px;align-items:center}
+  .dot{width:11px;height:11px;border-radius:50%;border:1.5px solid var(--ink-soft);background:transparent;cursor:pointer;transition:.25s;padding:0}
+  .dot.active{background:var(--crimson);border-color:var(--crimson);transform:scale(1.25)}
+  .dot.done{background:var(--ink-soft)}
+  .nav{display:flex;gap:10px}
+  button.nv{
+    font-family:'Playfair Display',serif;font-size:14px;letter-spacing:.5px;
+    padding:8px 20px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);
+    cursor:pointer;transition:.2s;
+  }
+  button.nv:hover:not(:disabled){background:var(--ink);color:var(--paper)}
+  button.nv:disabled{opacity:.3;cursor:default}
+  button.nv.play{border-color:var(--crimson);color:var(--crimson)}
+  button.nv.play:hover{background:var(--crimson);color:var(--paper)}
+  button.nv.play.on{background:var(--crimson);color:var(--paper)}
+  .hint{font-size:11px;color:var(--ink-faint);font-style:italic}
+
+  @media (max-width:880px){
+    main{grid-template-columns:1fr}
+    .ledger{display:none}
+  }
+</style>
+</head>
+<body data-step="0">
+
+<header>
+  <div class="title-wrap">
+    <h1>The Broad Street Pump</h1>
+    <div class="sub">An interactive spot map &mdash; investigating the Soho cholera outbreak, London, 1854 &middot; after Dr John Snow</div>
+  </div>
+  <div class="stepflag">
+    <div class="num"><span id="stepNum">1</span>&thinsp;/&thinsp;8</div>
+    <div class="lbl">Investigation step</div>
+  </div>
+</header>
+
+<main>
+  <div class="map-wrap">
+    <div class="map-frame">
+      <svg class="map" viewBox="0 0 780 600" preserveAspectRatio="xMidYMid meet" id="svg">
+        <defs>
+          <radialGradient id="haloGrad">
+            <stop offset="0%" stop-color="#8f2418" stop-opacity="0.38"/>
+            <stop offset="55%" stop-color="#8f2418" stop-opacity="0.14"/>
+            <stop offset="100%" stop-color="#8f2418" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+
+        <g id="streets"></g>
+        <circle id="halo" cx="410" cy="300" r="118" fill="url(#haloGrad)"/>
+        <g id="deaths"></g>
+        <g id="pumps"></g>
+
+        <!-- Broad Street pump -->
+        <g id="broad-pump" transform="translate(410,300)">
+          <circle class="pulse" cx="0" cy="0" r="10"/>
+          <circle cx="0" cy="0" r="6.5"/>
+          <line x1="0" y1="0" x2="0" y2="-9" stroke="#0d3138" stroke-width="2"/>
+          <g id="handle"><line x1="0" y1="-9" x2="12" y2="-12" stroke="#0d3138" stroke-width="2.4" stroke-linecap="round"/></g>
+          <text class="plabel" x="10" y="16">Broad St. pump</text>
+        </g>
+
+        <!-- anomalies -->
+        <g id="anomalies">
+          <rect class="bldg" x="452" y="320" width="42" height="24"/>
+          <text class="bldg-lbl" x="473" y="334" text-anchor="middle">Lion Brewery</text>
+          <text class="bldg-note" x="473" y="356" text-anchor="middle">70 workers &mdash; no deaths</text>
+          <text class="bldg-note" x="473" y="366" text-anchor="middle">(drank the brewery's own malt &amp; well)</text>
+
+          <rect class="bldg" x="326" y="232" width="46" height="26"/>
+          <text class="bldg-lbl" x="349" y="246" text-anchor="middle">Workhouse</text>
+          <text class="bldg-note" x="349" y="224" text-anchor="middle">500+ inmates, own well</text>
+          <text class="bldg-note" x="349" y="270" text-anchor="middle">only a handful died</text>
+
+          <line class="tether" x1="708" y1="70" x2="416" y2="300"/>
+          <g class="ham">
+            <circle cx="708" cy="70" r="4.5"/>
+            <text x="700" y="58" text-anchor="end">Hampstead &mdash; a widow died here.</text>
+            <text x="700" y="86" text-anchor="end">She loved Broad St. water &amp; had it</text>
+            <text x="700" y="96" text-anchor="end">carted to her home, miles away.</text>
+          </g>
+        </g>
+      </svg>
+
+      <div class="inset" id="inset">
+        <h4>The &ldquo;Grand Experiment&rdquo;</h4>
+        <div class="bar-row"><span class="nm">S&amp;V (sewage)</span><span class="bar-track"><span class="bar-fill sv"></span></span><span class="vl">315</span></div>
+        <div class="bar-row"><span class="nm">Lambeth (clean)</span><span class="bar-track"><span class="bar-fill lam"></span></span><span class="vl">38</span></div>
+        <div class="rr">deaths / 10,000 houses &nbsp;&rarr;&nbsp; &approx; 8&times; higher</div>
+      </div>
+
+      <div class="stamp" id="stamp">HANDLE REMOVED<small>NO NEW CASES ARISE</small></div>
+    </div>
+  </div>
+
+  <aside class="ledger">
+    <div class="park-kicker" id="kicker">Setting</div>
+    <h2 id="headline">Soho, late August 1854</h2>
+    <div class="body" id="bodytext"></div>
+    <div class="counter" id="counterBox" style="display:none">
+      <span class="c-n" id="countN">0</span><span class="c-t">deaths plotted on the map</span>
+    </div>
+    <div class="prompt"><b>Ask the class</b><span id="promptText"></span></div>
+  </aside>
+</main>
+
+<footer>
+  <div class="dots" id="dots"></div>
+  <div class="hint">Use &larr; &rarr; arrow keys, or the buttons</div>
+  <div class="nav">
+    <button class="nv play" id="playBtn">&#9654; Play</button>
+    <button class="nv" id="prevBtn">&larr; Back</button>
+    <button class="nv" id="nextBtn">Next &rarr;</button>
+  </div>
+</footer>
+
+<script>
+/* ---------- street grid ---------- */
+const streets = [
+  // [x1,y1,x2,y2, name, x,y, major?]
+  [60,300,720,300,"Broad Street",120,292,true],
+  [60,160,720,160,"Marshall Street",120,153,false],
+  [60,440,720,440,"Brewer Street",120,433,false],
+  [60,500,700,500,"Berwick Street",120,493,false],
+  [150,90,150,540,"Cambridge St.",156,120,false],
+  [290,90,290,540,"Marlborough Mews",296,120,false],
+  [410,90,410,540,"Poland Street",416,120,false],
+  [540,90,540,540,"Wardour Street",546,120,false],
+  [660,90,660,540,"Dean Street",666,120,false]
+];
+let s="";
+streets.forEach(([x1,y1,x2,y2])=>{ s+=`<line class="street-edge" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;});
+streets.forEach(([x1,y1,x2,y2])=>{ s+=`<line class="street" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;});
+streets.forEach(([,,,,nm,tx,ty,major])=>{ s+=`<text class="stname ${major?'major':''}" x="${tx}" y="${ty}">${nm}</text>`;});
+document.getElementById('streets').innerHTML = s;
+
+/* ---------- other pumps ---------- */
+const pumps=[
+  [150,180,"Marlborough pump",10],
+  [660,210,"Dean St. pump",-8],
+  [555,470,"Wardour pump",10],
+  [180,460,"Brewer St. pump",10],
+  [300,150,"Marshall pump",10]
+];
+let p="";
+pumps.forEach(([x,y,nm,dx])=>{
+  const anchor = dx<0?'end':'start';
+  p+=`<g class="pump" transform="translate(${x},${y})">
+        <circle cx="0" cy="0" r="5"/>
+        <line x1="0" y1="0" x2="0" y2="-7"/><line x1="0" y1="-7" x2="9" y2="-9"/>
+        <text x="${dx}" y="15" text-anchor="${anchor}">${nm}</text>
+      </g>`;
+});
+document.getElementById('pumps').innerHTML = p;
+
+/* ---------- deaths (seeded, clustered around Broad St pump) ---------- */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function gauss(r){let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+const rng=mulberry32(18540831);
+const bx=410,by=300;
+const excl=[{x:473,y:332,r:36},{x:349,y:245,r:32}]; // brewery & workhouse voids
+function ok(x,y){ if(x<70||x>705||y<95||y>525) return false; for(const e of excl){if(Math.hypot(x-e.x,y-e.y)<e.r) return false;} return true;}
+let deaths=[],tries=0;
+while(deaths.length<112 && tries<6000){tries++;const x=bx+gauss(rng)*54,y=by+gauss(rng)*43;if(ok(x,y))deaths.push({x,y,d:Math.hypot(x-bx,y-by)});}
+for(let i=0;i<13;i++){const a=rng()*6.283,r=125+rng()*100,x=bx+Math.cos(a)*r,y=by+Math.sin(a)*r*0.62;if(ok(x,y))deaths.push({x,y,d:r});}
+deaths.sort((a,b)=>a.d-b.d);
+let dm="";
+deaths.forEach((dd,i)=>{
+  const rot=(rng()*40-20).toFixed(1), h=(5+rng()*3.5).toFixed(1);
+  dm+=`<rect class="death" x="${(dd.x-1.3).toFixed(1)}" y="${(dd.y-h/2).toFixed(1)}" width="2.6" height="${h}" rx="1" transform="rotate(${rot} ${dd.x.toFixed(1)} ${dd.y.toFixed(1)})" style="transition-delay:${(i*6)}ms"/>`;
+});
+document.getElementById('deaths').innerHTML = dm;
+const TOTAL = deaths.length;
+
+/* ---------- storyboard steps ---------- */
+const steps=[
+  { kicker:"Setting · the scene",
+    head:"Soho, late August 1854",
+    body:`A violent cholera outbreak erupts around Broad Street. Within ten days roughly <strong>500 people are dead</strong>. The reigning theory blames <em>&ldquo;miasma&rdquo;</em> &mdash; bad air rising from filth. Dr John Snow suspects something else: the <strong>water</strong>.<br><br>Here is the neighbourhood &mdash; its streets and its public water pumps. No deaths are marked yet.`,
+    counter:false,
+    prompt:`You are the new Medical Officer. Before you do anything, what <em>one fact</em> must you confirm first?` },
+
+  { kicker:"Step 1&ndash;3 · verify, confirm, count",
+    head:"Find and list the cases",
+    body:`Snow verifies the diagnosis (it truly is cholera) and confirms numbers far exceed the expected baseline &mdash; an <strong>epidemic</strong>. Then the painstaking work: he visits homes and records <strong>every death by address</strong>, building an early <em>line list</em>.<br><br>Watch each death appear on the map.`,
+    counter:true,
+    prompt:`Why is a precise <em>case definition</em> (clinical signs + time + place + person) needed before we start counting?` },
+
+  { kicker:"Step 4 · describe by PLACE",
+    head:"The spot map reveals a pattern",
+    body:`Plotting every death by location is the breakthrough. The deaths are not scattered with the wind &mdash; they cluster <strong>tightly around a single pump</strong> on Broad Street. The further a home lies from this pump, the safer it is.<br><br>This is descriptive epidemiology by <em>place</em>.`,
+    counter:true,
+    prompt:`If cholera spread through &ldquo;bad air,&rdquo; what shape would you expect the death pattern to take instead?` },
+
+  { kicker:"Step 5 · describe by PERSON · test the idea",
+    head:"The anomalies clinch it",
+    body:`The exceptions are the strongest evidence. The <strong>brewery</strong> beside the pump &mdash; its 70 workers drank beer and their own well; <em>none</em> died. The <strong>workhouse</strong> had its own well; barely anyone died. And a widow in faraway <strong>Hampstead</strong> died because she had Broad Street water <em>delivered</em> to her.<br><br>Each anomaly points back to one thing: the water.`,
+    counter:true,
+    prompt:`These &ldquo;natural experiments&rdquo; act like a control group. What would have weakened Snow's hypothesis instead?` },
+
+  { kicker:"Step 6 · formulate the hypothesis",
+    head:"It is the water, not the air",
+    body:`Snow states it plainly: cholera is spread by <strong>water contaminated with sewage</strong>, not by miasma. Note that this is <em>decades before</em> the cholera bacterium is accepted &mdash; he reaches it through pattern and reason alone.<br><br>The Broad Street pump is now the prime suspect.`,
+    counter:true,
+    prompt:`We have a strong association. What is the danger of acting on association alone &mdash; and why might Snow act anyway?` },
+
+  { kicker:"Step 7 · test it analytically",
+    head:"The Grand Experiment",
+    body:`Snow finds a near-perfect natural trial in South London. Two companies supplied homes on the same streets: <strong>Southwark &amp; Vauxhall</strong> drew water from a sewage-fouled Thames, while <strong>Lambeth</strong> had moved its intake upstream to clean water.<br><br>Comparing the two (see panel): the contaminated supply carried roughly <strong>8&times; the cholera mortality</strong>.`,
+    counter:true,
+    prompt:`This compares exposed vs unexposed groups &mdash; what modern study design is Snow effectively running here?` },
+
+  { kicker:"Step 8 · control measure",
+    head:"Remove the pump handle",
+    body:`Snow persuades the parish authorities to take the <strong>handle off the Broad Street pump</strong>. People can no longer draw its water. New cases fall away.<br><br>This is the iconic lesson: <em>you can act to stop an outbreak before you fully understand the organism.</em>`,
+    counter:true,
+    prompt:`The epidemic was <em>already</em> declining when the handle came off (people had fled Soho). So how convinced should we be that removal caused the fall?` },
+
+  { kicker:"Step 9&ndash;10 · report &amp; reflect",
+    head:"Report, and the birth of a science",
+    body:`Snow documents everything. His map and reasoning become the founding case of modern <strong>epidemiology</strong> and of evidence-based public health.<br><br><strong>The thread to remember:</strong> Verify &rarr; Count &rarr; Describe (time, place, person) &rarr; Hypothesise &rarr; Test &rarr; Control &rarr; Report. The same steps you will use for any outbreak today.`,
+    counter:true,
+    prompt:`Map each thing Snow did onto the formal investigation steps &mdash; which step did the <em>spot map</em> belong to?` },
+];
+
+/* ---------- render ---------- */
+let cur=0; let playing=false; let timer=null;
+const body=document.body;
+const dotsWrap=document.getElementById('dots');
+steps.forEach((_,i)=>{const b=document.createElement('button');b.className='dot';b.onclick=()=>go(i);dotsWrap.appendChild(b);});
+const dots=[...dotsWrap.children];
+
+function animateCount(target){
+  const el=document.getElementById('countN');
+  let v=0;const dur=850,t0=performance.now();
+  function tick(t){const k=Math.min(1,(t-t0)/dur);v=Math.round(k*target);el.textContent=v;if(k<1)requestAnimationFrame(tick);}
+  requestAnimationFrame(tick);
+}
+
+function go(i){
+  cur=Math.max(0,Math.min(steps.length-1,i));
+  const st=steps[cur];
+  body.dataset.step=cur;
+  // layer toggles
+  body.classList.toggle('show-deaths',cur>=1);
+  body.classList.toggle('show-halo',cur>=2);
+  body.classList.toggle('show-anom',cur>=3);
+  body.classList.toggle('show-grand',cur>=5);
+  body.classList.toggle('show-stamp',cur>=6);
+  // ledger
+  document.getElementById('kicker').innerHTML=st.kicker;
+  document.getElementById('headline').innerHTML=st.head;
+  document.getElementById('bodytext').innerHTML=st.body;
+  document.getElementById('promptText').innerHTML=' '+st.prompt;
+  document.getElementById('stepNum').textContent=cur+1;
+  const cb=document.getElementById('counterBox');
+  if(st.counter){cb.style.display='flex';animateCount(TOTAL);}else{cb.style.display='none';}
+  // dots + nav
+  dots.forEach((d,j)=>{d.classList.toggle('active',j===cur);d.classList.toggle('done',j<cur);});
+  document.getElementById('prevBtn').disabled=(cur===0);
+  document.getElementById('nextBtn').disabled=(cur===steps.length-1);
+  if(cur===steps.length-1) stop();
+}
+function next(){ if(cur<steps.length-1) go(cur+1); else stop(); }
+function prev(){ go(cur-1); }
+function stop(){playing=false;clearInterval(timer);document.getElementById('playBtn').classList.remove('on');document.getElementById('playBtn').innerHTML='&#9654; Play';}
+function play(){
+  if(playing){stop();return;}
+  playing=true;const btn=document.getElementById('playBtn');btn.classList.add('on');btn.innerHTML='&#10073;&#10073; Pause';
+  timer=setInterval(()=>{ if(cur>=steps.length-1){stop();}else{next();} },6500);
+}
+
+document.getElementById('nextBtn').onclick=next;
+document.getElementById('prevBtn').onclick=prev;
+document.getElementById('playBtn').onclick=play;
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();next();}
+  else if(e.key==='ArrowLeft'){e.preventDefault();prev();}
+});
+
+go(0);
+</script>
+</body>
+</html>
